@@ -1475,9 +1475,18 @@ impl WaylandWindowStatePtr {
 
         {
             let state = self.state.borrow();
-            if let Some(viewport) = &state.viewport {
-                viewport
-                    .set_destination(f32::from(size.width) as i32, f32::from(size.height) as i32);
+            // OpenLogi patch (#1989): a layer surface the compositor has not
+            // configured yet is still 0x0 when its preferred scale arrives,
+            // and `set_destination(0, 0)` is a protocol error that ends the
+            // whole Wayland connection. The configure that assigns the real
+            // size calls back in here. Upstream: zed-industries/zed#61368.
+            let width = f32::from(size.width) as i32;
+            let height = f32::from(size.height) as i32;
+            if let Some(viewport) = &state.viewport
+                && width > 0
+                && height > 0
+            {
+                viewport.set_destination(width, height);
             }
         }
     }

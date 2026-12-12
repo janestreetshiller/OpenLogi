@@ -28,7 +28,7 @@ impl RingPlacement {
                 // shell, stacks every display's window on one (#1901).
                 let layer_shell = displays
                     .iter()
-                    .filter_map(|display| layer_shell_ring(display.as_ref()))
+                    .filter_map(|display| layer_shell_ring(Some(display.id())))
                     .map(|options| (options, Placement::AtPointer))
                     .collect();
                 let covering = displays
@@ -45,6 +45,18 @@ impl RingPlacement {
                         .into_iter()
                         .filter(|windows: &Vec<_>| !windows.is_empty())
                         .collect(),
+                });
+            }
+            // GPUI lists an output only once its `wl_output.done` has been
+            // dispatched, so a ring requested right after the overlay starts
+            // sees none. A layer surface without an output still goes on the
+            // compositor's current one; an ordinary window would be tiled.
+            if let Some(options) = layer_shell_ring(None) {
+                return Ok(Self {
+                    alternatives: vec![
+                        vec![(options, Placement::AtPointer)],
+                        vec![positioned_window(cx, edge)],
+                    ],
                 });
             }
             warn!("no displays reported; falling back to a positioned Actions Ring window");
@@ -242,14 +254,14 @@ const fn layer_shell_notice(_bounds: Option<WindowBounds>) -> Option<WindowOptio
 
 /// The ring's window on `display` as a layer-shell surface over the whole
 /// display, above every window and never taking the keyboard, unless the
-/// compositor refused one.
+/// compositor refused one. Without a display the compositor picks the output.
 ///
 /// Anchored to all four edges with no size of its own, the surface takes
 /// whatever size the compositor gives that display. Display bounds would not
 /// do: GPUI derives them from an integer scale, which is wrong under
 /// fractional scaling.
 #[cfg(target_os = "linux")]
-fn layer_shell_ring(display: &dyn PlatformDisplay) -> Option<WindowOptions> {
+fn layer_shell_ring(display: Option<DisplayId>) -> Option<WindowOptions> {
     use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
 
     if super::layer_shell_refused() {
@@ -266,13 +278,13 @@ fn layer_shell_ring(display: &dyn PlatformDisplay) -> Option<WindowOptions> {
             ..LayerShellOptions::default()
         }),
         window_bounds: Some(WindowBounds::Windowed(Bounds::default())),
-        display_id: Some(display.id()),
+        display_id: display,
         ..ring_window_options()
     })
 }
 
 #[cfg(not(target_os = "linux"))]
-const fn layer_shell_ring(_display: &dyn PlatformDisplay) -> Option<WindowOptions> {
+const fn layer_shell_ring(_display: Option<DisplayId>) -> Option<WindowOptions> {
     None
 }
 
